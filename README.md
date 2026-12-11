@@ -1,8 +1,9 @@
 # wcc-install-android
 
-Reproducible AArch64 / Android (Bionic) build of the
+Reproducible Android (Bionic) build of the
 [Witchcraft Compiler Collection](https://github.com/endrazine/wcc) and its
-`wsh` shell — the host for the SAL fault-injection oracle.
+`wsh` shell — the host for the SAL fault-injection oracle. One `make` produces
+both **AArch64** (`wsh-arm64`) and **ARM32** (`wsh-arm32`) binaries.
 
 Everything is built **from source** inside a pinned Docker image, so the
 result is deterministic and host-independent. No prebuilt binaries are
@@ -13,10 +14,13 @@ fetched.
 Build from a **local** WCC checkout (no push needed — uses its committed `HEAD`):
 
 ```sh
-make WCC_SRC=/path/to/wcc           # -> ./out/wsh-arm64
+make WCC_SRC=/path/to/wcc           # -> ./out/wsh-arm64 + ./out/wsh-arm32
 adb push ./out/wsh-arm64 /data/local/tmp/wsh-test/
 adb shell -t 'cd /data/local/tmp/wsh-test && ./wsh-arm64 -S ./scripts'
 ```
+
+Both ABIs build by default (`ABIS="arm64 arm32"`); build one only with
+`make ABIS=arm64 WCC_SRC=…`.
 
 `WCC_SRC` is bind-mounted read-only and exported with `git archive`, so only
 **committed** files enter the container — commit your changes first, and no
@@ -38,12 +42,13 @@ make shell           # bash inside the container, then run /work/build.sh
 
 The image is the clean room. It is **not** a Bionic chroot and uses **no
 qemu**: the Android **NDK r29** ships the Bionic sysroot (headers +
-`libc.so`/`libz.so`) and an `aarch64-linux-android29-clang`, so clang
-cross-compiles against Bionic directly. (The full Android SDK isn't needed —
-only the NDK; `adb`, for deployment, runs on your host.)
+`libc.so`/`libz.so`) and the target clangs (`aarch64-linux-android29-clang`,
+`armv7a-linux-androideabi29-clang`), so clang cross-compiles against Bionic
+directly. (The full Android SDK isn't needed — only the NDK; `adb`, for
+deployment, runs on your host.)
 
-`build.sh` then builds each dependency statically against that sysroot and
-links `wsh`:
+For each ABI, `build.sh` builds every dependency statically against that
+sysroot (into its own `prefix-<abi>`) and links `wsh`:
 
 | Component          | Version | Notes for Bionic                                            |
 |--------------------|---------|-------------------------------------------------------------|
@@ -72,9 +77,14 @@ links `wsh`:
 
 ## Output
 
-`./out/wsh-arm64` — `ELF 64-bit LSB pie executable, ARM aarch64, interpreter
-/system/bin/linker64, Android 29`. Push to `/data/local/tmp/` on an
-arm64 device (SELinux-enforcing is fine) and run from there.
+Both are stripped PIE executables for Android 29, pushed to
+`/data/local/tmp/` and run from there (SELinux-enforcing is fine, no root):
+
+- `./out/wsh-arm64` — ELF 64-bit, ARM aarch64, interpreter `/system/bin/linker64`
+- `./out/wsh-arm32` — ELF 32-bit, ARM (EABI5), interpreter `/system/bin/linker`
+
+`deploy.sh` in [wcc-install-android-bin](https://github.com/endrazine/wcc-install-android-bin)
+picks the matching one from the device ABI automatically.
 
 ## Bionic porting notes
 
